@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>イコノイジョイ 早押しクイズ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{--bg:#fff7fa;--fg:#2b2030;--card:#fff;--ac:#e0457b;--mut:#8a7a90;--bd:#f0d5e0;--ok:#1f9d63;--ng:#d33}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1420;--fg:#f4e9f1;--card:#271c2e;--ac:#ff6fa0;--mut:#b4a2bb;--bd:#43324d;--ok:#4cd391;--ng:#ff7a7a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.6}
+main{max-width:560px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:4px 0 12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--ac);color:#fff;font-weight:700;width:100%;margin-top:8px}
+button.sub{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+button:disabled{opacity:.4}
+#buzz{font-size:24px;padding:26px}
+input,select{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);margin-top:6px}
+#q{min-height:96px;font-size:18px;font-weight:600}
+.row{display:flex;gap:8px}
+.bd{display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--bd)}
+.ok{color:var(--ok)}.ng{color:var(--ng)}.mut{color:var(--mut)}
+#code{font-size:28px;letter-spacing:6px;font-weight:800;text-align:center}
+</style>
+</head>
+<body>
+<main>
+<h1>イコノイジョイ 早押しクイズ</h1>
+<div class="card" id="menu">
+<label>ニックネーム<input id="nm" maxlength="12" placeholder="例: みりにゃ推し"></label>
+<button id="solo">ひとりで遊ぶ</button>
+<button id="mk" class="sub">部屋を作る（みんなで対戦）</button>
+<div class="row"><input id="cd" placeholder="部屋コード4文字" maxlength="4" autocapitalize="characters"><button id="jn" class="sub" style="width:40%">参加</button></div>
+<p id="msg" class="ng"></p>
+</div>
+<div id="game" hidden>
+<div class="card" id="codeCard"><div class="mut">部屋コード（友達に伝えてね）</div><div id="code"></div></div>
+<div class="card" id="board"></div>
+<div class="card">
+<div class="mut" id="st"></div>
+<div id="q">ホストが始めるのを待っています…</div>
+<button id="buzz" hidden>押す！</button>
+<div id="ans" hidden><input id="in" placeholder="答えを入力" autocomplete="off"><button id="sub">回答する</button></div>
+<p id="res"></p>
+</div>
+<div class="card" id="host" hidden>
+<select id="tt"><option value="5">5問</option><option value="10">10問</option><option value="20">20問</option></select>
+<button id="go">問題スタート</button>
+<button id="nx" class="sub" hidden>次の問題</button>
+</div>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),MS=110;
+let bank=[],peer,conns={},hconn,myId="host",isHost=false,myName="",solo=false;
+// ホスト側の状態
+let players={},cur=null,qid=0,qn=0,total=5,done=true,locked=[],buzzer=null,deck=[],t0=0,shownAt=0,idle=null;
+// 全員共通の表示状態
+let full="",shown=0,timer=null,lockedMe=false;
+const norm=s=>String(s).normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).replace(/[\s　、。,.!！?？・「」『』()（）\-]/g,"");
+const stop=()=>{clearInterval(timer);timer=null};
+function reveal(){stop();timer=setInterval(()=>{$("q").textContent=full.slice(0,++shown);if(shown>=full.length)stop()},MS)}
+
+// ===== 送受信 =====
+function bcast(m){Object.values(conns).forEach(c=>{try{c.send(m)}catch(e){}});onMsg(m)}
+function toHost(m){isHost?hostRecv(myId,m):hconn.send(m)}
+
+// ===== ホストのゲーム進行 =====
+function boardMsg(){return{t:"board",list:Object.entries(players).map(([id,p])=>({id,name:p.name,score:p.score}))}}
+function armIdle(){clearTimeout(idle);const rest=Math.max(0,full.length-shownAt)*MS;idle=setTimeout(()=>{if(!done&&!buzzer)timeup()},rest+7000)}
+function timeup(){done=true;clearTimeout(idle);bcast({t:"timeup",id:qid,a:cur.a})}
+function nextQ(){
+  $("nx").hidden=true;
+  if(qn>=total){bcast({t:"end"});return}
+  if(!deck.length)deck=bank.map((_,i)=>i).sort(()=>Math.random()-.5);
+  cur=bank[deck.pop()];qid++;qn++;done=false;locked=[];buzzer=null;full=cur.q;shownAt=0;t0=Date.now();
+  bcast({t:"q",id:qid,q:cur.q,n:qn,total});armIdle();
+}
+function hostRecv(from,m){
+  if(m.t==="join"){players[from]={name:String(m.name).slice(0,12),score:0};bcast(boardMsg());return}
+  if(m.id!==qid||done||!players[from])return;
+  if(m.t==="buzz"&&!buzzer&&!locked.includes(from)){
+    buzzer=from;clearTimeout(idle);shownAt=Math.min(full.length,Math.floor((Date.now()-t0)/MS));
+    bcast({t:"lock",id:qid,pid:from,name:players[from].name});
+  }
+  if(m.t==="ans"&&from===buzzer){
+    const u=norm(m.text),ok=[cur.a,...(cur.alt||[])].some(x=>norm(x)===u);
+    players[from].score+=ok?1:-1;
+    if(ok){done=true;bcast({t:"result",id:qid,name:players[from].name,a:cur.a});bcast(boardMsg())}
+    else{locked.push(from);buzzer=null;t0=Date.now()-shownAt*MS;
+      bcast({t:"resume",id:qid,locked,name:players[from].name,text:String(m.text).slice(0,60)});bcast(boardMsg());
+      if(locked.length>=Object.keys(players).length)timeup();else armIdle()}
+  }
+}
+
+// ===== 全員の画面 =====
+function onMsg(m){
+  if(m.t==="board"){const l=m.list.sort((a,b)=>b.score-a.score);
+    $("board").replaceChildren(...l.map(p=>{const d=document.createElement("div");d.className="bd";const a=document.createElement("span"),b=document.createElement("b");a.textContent=p.name+(p.id===myId?"（あなた）":"");b.textContent=p.score+"点";d.append(a,b);return d}))}
+  if(m.t==="q"){qid=m.id;full=m.q;shown=0;lockedMe=false;$("q").textContent="";$("res").textContent="";$("res").className="";$("ans").hidden=true;$("buzz").hidden=false;$("buzz").disabled=false;$("st").textContent=`第${m.n}問 / ${m.total}問`;reveal()}
+  if(m.t==="lock"&&m.id===qid){stop();$("buzz").hidden=true;$("st").textContent=`${m.name} が押した！`;if(m.pid===myId){$("ans").hidden=false;$("in").value="";$("in").focus()}}
+  if(m.t==="resume"&&m.id===qid){$("ans").hidden=true;$("res").textContent=`${m.name}「${m.text}」は不正解…（-1点）`;$("res").className="ng";$("st").textContent="再開";lockedMe=m.locked.includes(myId);if(!lockedMe){$("buzz").hidden=false;$("buzz").disabled=false}if(shown<full.length)reveal()}
+  if(m.t==="result"&&m.id===qid){stop();$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`⭕ ${m.name} が正解！ 答え: ${m.a}`;$("res").className="ok";if(isHost)$("nx").hidden=false}
+  if(m.t==="timeup"&&m.id===qid){stop();$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`時間切れ。答え: ${m.a}`;$("res").className="mut";if(isHost)$("nx").hidden=false}
+  if(m.t==="end"){stop();$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="終了！ 上の表が最終結果です";$("st").textContent="";$("res").textContent="";if(isHost){$("go").hidden=false;$("tt").hidden=false;$("nx").hidden=true}}
+}
+
+// ===== 入室 =====
+function showGame(){$("menu").hidden=true;$("game").hidden=false;$("host").hidden=!isHost;$("codeCard").hidden=solo}
+const rcode=()=>Array.from({length:4},()=>"abcdefghjkmnpqrstuvwxyz23456789"[Math.random()*31|0]).join("");
+const name=()=>($("nm").value.trim()||"名無し").slice(0,12);
+function startHost(code){
+  isHost=true;myName=name();players.host={name:myName,score:0};showGame();bcast(boardMsg());
+  if(code){$("code").textContent=code.toUpperCase()}
+}
+$("solo").onclick=()=>{solo=true;startHost()};
+$("mk").onclick=()=>{
+  if(!window.Peer){$("msg").textContent="通信ライブラリを読み込めませんでした";return}
+  const code=rcode();peer=new Peer("hyq-"+code);
+  peer.on("open",()=>startHost(code));
+  peer.on("error",e=>{$("msg").textContent=e.type==="unavailable-id"?"もう一度押してください":"接続エラー: "+e.type});
+  peer.on("connection",c=>{conns[c.peer]=c;
+    c.on("data",m=>hostRecv(c.peer,m));
+    c.on("close",()=>{delete conns[c.peer];delete players[c.peer];bcast(boardMsg())})});
+};
+$("jn").onclick=()=>{
+  const code=$("cd").value.trim().toLowerCase();
+  if(code.length!==4){$("msg").textContent="コードは4文字です";return}
+  if(!window.Peer){$("msg").textContent="通信ライブラリを読み込めませんでした";return}
+  peer=new Peer();
+  peer.on("open",id=>{myId=id;hconn=peer.connect("hyq-"+code);
+    hconn.on("open",()=>{showGame();$("code").textContent=code.toUpperCase();hconn.send({t:"join",name:name()})});
+    hconn.on("data",onMsg);hconn.on("close",()=>{$("st").textContent="ホストとの接続が切れました"});
+    setTimeout(()=>{if($("menu").hidden===false)$("msg").textContent="部屋が見つかりません"},8000)});
+  peer.on("error",e=>{$("msg").textContent="接続エラー: "+e.type});
+};
+$("go").onclick=()=>{total=+$("tt").value;qn=0;for(const p of Object.values(players))p.score=0;bcast(boardMsg());$("go").hidden=true;$("tt").hidden=true;nextQ()};
+$("nx").onclick=nextQ;
+$("buzz").onclick=()=>{if(lockedMe)return;$("buzz").disabled=true;toHost({t:"buzz",id:qid})};
+$("sub").onclick=()=>{const t=$("in").value.trim();if(!t)return;$("ans").hidden=true;toHost({t:"ans",id:qid,text:t})};
+$("in").addEventListener("keydown",e=>{if(e.key==="Enter")$("sub").click()});
+fetch("questions.json").then(r=>r.json()).then(j=>{bank=j}).catch(()=>{$("msg").textContent="問題を読み込めませんでした"});
+</script>
+</body>
+</html>
