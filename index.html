@@ -56,6 +56,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 #ans input{font-size:20px;font-weight:700}
 #host{display:flex;gap:10px;flex-wrap:wrap}
 #host select{width:auto;flex:1 1 40%;padding:12px}
+#host #gp{flex:1 1 100%}
 #host button{flex:1 1 100%;width:auto}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -79,6 +80,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 <div id="ans" hidden><input id="in" placeholder="答えを入力" autocomplete="off"><button id="sub">回答する</button></div>
 <button id="home" class="sub" hidden>ホームに戻る</button>
 <div id="host" hidden>
+<select id="gp" aria-label="グループ"><option value="LNJ">全グループ</option><option value="L">イコラブのみ</option><option value="N">ノイミーのみ</option><option value="J">ニアジョイのみ</option><option value="LN">イコラブ+ノイミー</option><option value="LJ">イコラブ+ニアジョイ</option><option value="NJ">ノイミー+ニアジョイ</option></select>
 <select id="lv" aria-label="難易度"><option value="1">初級</option><option value="2">中級</option><option value="3">上級</option><option value="0">ミックス</option></select>
 <select id="tt" aria-label="問題数"><option value="5">5問</option><option value="10">10問</option><option value="20">20問</option></select>
 <button id="go">スタート</button>
@@ -106,12 +108,21 @@ function toHost(m){isHost?hostRecv(myId,m):hconn.send(m)}
 function boardMsg(){return{t:"board",list:Object.entries(players).map(([id,p])=>({id,name:p.name,score:p.score}))}}
 function armIdle(){clearTimeout(idle);const rest=Math.max(0,full.length-shownAt)*MS;idle=setTimeout(()=>{if(!done&&!buzzer)timeup()},rest+7000)}
 function timeup(){done=true;clearTimeout(idle);bcast({t:"timeup",id:qid,a:cur.a})}
-let lvl=0;
+let lvl=0,grp="LNJ";
 function buildDeck(){
-  const idx=bank.map((_,i)=>i).sort(()=>Math.random()-.5);
-  if(!lvl)return idx;
-  const dist=i=>Math.abs((bank[i].d||2)-lvl);
-  return idx.sort((a,b)=>dist(b)-dist(a)); // 末尾（希望レベルに近い順）から出す
+  const pool=bank.map((_,i)=>i).filter(i=>(bank[i].g||["L","N","J"]).some(x=>grp.includes(x))).sort(()=>Math.random()-.5);
+  const dist=i=>lvl?Math.abs((bank[i].d||2)-lvl):0;
+  const key=i=>{const g=(bank[i].g||[]).filter(x=>grp.includes(x));return g.length===1?g[0]:"A"};
+  const bk={};
+  pool.sort((a,b)=>dist(a)-dist(b)).forEach(i=>(bk[key(i)]=bk[key(i)]||[]).push(i));
+  const lists=Object.values(bk),out=[],used=new Set(),rest=[];
+  let more=true;
+  while(more){more=false;
+    for(const l of lists){
+      while(l.length){const i=l.shift();
+        if(used.has(bank[i].a)){rest.push(i);continue}
+        used.add(bank[i].a);out.push(i);more=true;break}}}
+  return out.concat(rest).reverse(); // 末尾から出す。グループと答えが偏らないよう交互に並べている
 }
 function nextQ(){
   $("nx").hidden=true;
@@ -146,7 +157,7 @@ function onMsg(m){
   if(m.t==="resume"&&m.id===qid){$("ans").hidden=true;$("res").textContent=`${m.name}「${m.text}」は不正解…（-1点）`;$("res").className="ng";$("st").textContent="再開";lockedMe=m.locked.includes(myId);if(!lockedMe){$("buzz").hidden=false;$("buzz").disabled=false}if(shown<full.length)reveal()}
   if(m.t==="result"&&m.id===qid){stop();$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`⭕ ${m.name} が正解！ 答え: ${m.a}`;$("res").className="ok";if(isHost)$("nx").hidden=false}
   if(m.t==="timeup"&&m.id===qid){stop();$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`時間切れ。答え: ${m.a}`;$("res").className="mut";if(isHost)$("nx").hidden=false}
-  if(m.t==="end"){stop();$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="終了！ 上の表が最終結果です";$("st").textContent="";$("res").textContent="";$("home").hidden=false;if(isHost){$("go").hidden=false;$("tt").hidden=false;$("lv").hidden=false;$("nx").hidden=true}}
+  if(m.t==="end"){stop();$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="終了！ 上の表が最終結果です";$("st").textContent="";$("res").textContent="";$("home").hidden=false;if(isHost){$("go").hidden=false;$("tt").hidden=false;$("lv").hidden=false;$("gp").hidden=false;$("nx").hidden=true}}
 }
 
 // ===== 入室 =====
@@ -178,7 +189,7 @@ $("jn").onclick=()=>{
     setTimeout(()=>{if($("menu").hidden===false)$("msg").textContent="部屋が見つかりません"},8000)});
   peer.on("error",e=>{$("msg").textContent="接続エラー: "+e.type});
 };
-$("go").onclick=()=>{total=+$("tt").value;lvl=+$("lv").value;deck=[];qn=0;for(const p of Object.values(players))p.score=0;bcast(boardMsg());$("go").hidden=true;$("tt").hidden=true;$("lv").hidden=true;$("home").hidden=true;nextQ()};
+$("go").onclick=()=>{total=+$("tt").value;lvl=+$("lv").value;grp=$("gp").value;deck=[];qn=0;for(const p of Object.values(players))p.score=0;bcast(boardMsg());$("go").hidden=true;$("tt").hidden=true;$("lv").hidden=true;$("gp").hidden=true;$("home").hidden=true;nextQ()};
 $("nx").onclick=nextQ;
 $("home").onclick=()=>location.reload();
 $("buzz").onclick=()=>{if(lockedMe)return;$("buzz").disabled=true;toHost({t:"buzz",id:qid})};
