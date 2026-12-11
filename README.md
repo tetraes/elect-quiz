@@ -1,1 +1,1 @@
-# elect-quiz
+# ikonoijoy-ai-quiz
