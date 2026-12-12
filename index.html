@@ -58,6 +58,16 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 #host select{width:auto;flex:1 1 40%;padding:12px}
 #host #gp{flex:1 1 100%}
 #host button{flex:1 1 100%;width:auto}
+.mini{width:auto;padding:3px 10px;font-size:12px;box-shadow:none;border-radius:99px;background:rgba(255,255,255,.16);color:var(--fg)}
+.mini:active{transform:none}
+#live{margin:12px 0 0;padding:10px 12px;border-radius:12px;background:rgba(255,210,63,.14);color:var(--y);font-weight:700;min-height:1.6em}
+#pass{padding:10px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.28);color:var(--mut)}
+#rank{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+#rank li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.08)}
+#rank li.top{background:rgba(255,210,63,.2)}
+#rank .n{font-family:var(--disp);font-size:20px;color:var(--y);min-width:2.4em}
+#rank li span:nth-child(2){flex:1;font-weight:700}
+#rank b{font-family:var(--disp);font-weight:400}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -72,11 +82,12 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 <p id="msg"></p>
 </div>
 <div id="game" hidden>
-<div class="top"><span id="st"></span><span id="codeCard"><span>部屋</span><b id="code"></b></span></div>
+<div class="top"><span id="st"></span><span id="codeCard"><span>部屋</span><b id="code"></b><button id="share" class="mini">共有</button></span></div>
 <div id="board"></div>
-<section class="stage"><p id="q">ホストが始めるのを待っています…</p><p id="res"></p></section>
+<section class="stage"><p id="q">ホストが始めるのを待っています…</p><p id="live" hidden></p><p id="res"></p><ol id="rank" hidden></ol></section>
 <div class="deck">
 <button id="buzz" hidden>押す！</button>
+<button id="pass" class="sub" hidden>わからない</button>
 <div id="ans" hidden><input id="in" placeholder="答えを入力" autocomplete="off"><button id="sub">回答する</button></div>
 <button id="home" class="sub" hidden>ホームに戻る</button>
 <div id="host" hidden>
@@ -107,6 +118,7 @@ function toHost(m){isHost?hostRecv(myId,m):hconn.send(m)}
 // ===== ホストのゲーム進行 =====
 function boardMsg(){return{t:"board",list:Object.entries(players).map(([id,p])=>({id,name:p.name,score:p.score}))}}
 function armIdle(){clearTimeout(idle);const rest=Math.max(0,full.length-shownAt)*MS;idle=setTimeout(()=>{if(!done&&!buzzer)timeup()},rest+7000)}
+function checkAllOut(){if(!done&&locked.length>=Object.keys(players).length)timeup()}
 function timeup(){done=true;clearTimeout(idle);bcast({t:"timeup",id:qid,a:cur.a})}
 let lvl=0,grp="LNJ";
 function buildDeck(){
@@ -126,7 +138,7 @@ function buildDeck(){
 }
 function nextQ(){
   $("nx").hidden=true;
-  if(qn>=total){bcast({t:"end"});return}
+  if(qn>=total){bcast({t:"end",list:boardMsg().list});return}
   if(!deck.length)deck=buildDeck();
   cur=bank[deck.pop()];qid++;qn++;done=false;locked=[];buzzer=null;full=cur.q;shownAt=0;t0=Date.now();
   bcast({t:"q",id:qid,q:cur.q,n:qn,total,d:cur.d||2});armIdle();
@@ -138,6 +150,11 @@ function hostRecv(from,m){
     buzzer=from;clearTimeout(idle);shownAt=Math.min(full.length,Math.floor((Date.now()-t0)/MS));
     bcast({t:"lock",id:qid,pid:from,name:players[from].name});
   }
+  if(m.t==="pass"&&from!==buzzer&&!locked.includes(from)){
+    locked.push(from);bcast({t:"pass",id:qid,name:players[from].name,locked});
+    if(!buzzer)checkAllOut();
+  }
+  if(m.t==="typing"&&from===buzzer)bcast({t:"typing",id:qid,name:players[from].name,text:String(m.text).slice(0,60)});
   if(m.t==="ans"&&from===buzzer){
     const u=norm(m.text),ok=[cur.a,...(cur.alt||[])].some(x=>norm(x)===u);
     players[from].score+=ok?1:-1;
@@ -151,13 +168,16 @@ function hostRecv(from,m){
 // ===== 全員の画面 =====
 function onMsg(m){
   if(m.t==="board"){const l=m.list.sort((a,b)=>b.score-a.score);
-    $("board").replaceChildren(...l.map(p=>{const d=document.createElement("div");d.className="bd";const a=document.createElement("span"),b=document.createElement("b");a.textContent=p.name+(p.id===myId?"（あなた）":"");b.textContent=p.score+"点";d.append(a,b);return d}))}
-  if(m.t==="q"){qid=m.id;full=m.q;shown=0;lockedMe=false;$("home").hidden=true;$("q").textContent="";$("res").textContent="";$("res").className="";$("ans").hidden=true;$("buzz").hidden=false;$("buzz").disabled=false;$("st").textContent=`第${m.n}問 / ${m.total}問　${["","初級","中級","上級"][m.d]||""}`;reveal()}
-  if(m.t==="lock"&&m.id===qid){stop();$("buzz").hidden=true;$("st").textContent=`${m.name} が押した！`;if(m.pid===myId){$("ans").hidden=false;$("in").value="";$("in").focus()}}
-  if(m.t==="resume"&&m.id===qid){$("ans").hidden=true;$("res").textContent=`${m.name}「${m.text}」は不正解…（-1点）`;$("res").className="ng";$("st").textContent="再開";lockedMe=m.locked.includes(myId);if(!lockedMe){$("buzz").hidden=false;$("buzz").disabled=false}if(shown<full.length)reveal()}
-  if(m.t==="result"&&m.id===qid){stop();$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`⭕ ${m.name} が正解！ 答え: ${m.a}`;$("res").className="ok";if(isHost)$("nx").hidden=false}
-  if(m.t==="timeup"&&m.id===qid){stop();$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`時間切れ。答え: ${m.a}`;$("res").className="mut";if(isHost)$("nx").hidden=false}
-  if(m.t==="end"){stop();$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="終了！ 上の表が最終結果です";$("st").textContent="";$("res").textContent="";$("home").hidden=false;if(isHost){$("go").hidden=false;$("tt").hidden=false;$("lv").hidden=false;$("gp").hidden=false;$("nx").hidden=true}}
+    if(qid===0&&!solo)$("st").textContent=`参加者 ${l.length}人　${isHost?"コードを友達に伝えてね":"ホストの開始待ち"}`;
+    $("board").replaceChildren(...l.map(p=>{const d=document.createElement("div");d.className="bd";const a=document.createElement("span"),b=document.createElement("b");a.textContent=p.name+(p.id===myId?"（あなた）":"")+(p.id==="host"&&!solo?" 👑":"");b.textContent=p.score+"点";d.append(a,b);return d}))}
+  if(m.t==="pass"&&m.id===qid){lockedMe=m.locked.includes(myId);if(lockedMe){$("buzz").hidden=true;$("pass").hidden=true}$("res").textContent=`${m.name} は「わからない」`;$("res").className="mut"}
+  if(m.t==="typing"&&m.id===qid){$("live").hidden=false;$("live").textContent=`${m.name}：${m.text||"…"}`}
+  if(m.t==="q"){qid=m.id;$("live").hidden=true;$("rank").hidden=true;$("pass").hidden=false;$("pass").disabled=false;full=m.q;shown=0;lockedMe=false;$("home").hidden=true;$("q").textContent="";$("res").textContent="";$("res").className="";$("ans").hidden=true;$("buzz").hidden=false;$("buzz").disabled=false;$("st").textContent=`第${m.n}問 / ${m.total}問　${["","初級","中級","上級"][m.d]||""}`;reveal()}
+  if(m.t==="lock"&&m.id===qid){stop();$("buzz").hidden=true;$("pass").hidden=m.pid===myId||lockedMe;$("live").hidden=false;$("live").textContent=`${m.name}：`;$("st").textContent=`${m.name} が押した！`;if(m.pid===myId){$("ans").hidden=false;$("in").value="";$("in").focus()}}
+  if(m.t==="resume"&&m.id===qid){$("live").hidden=true;$("ans").hidden=true;$("res").textContent=`${m.name}「${m.text}」は不正解…（-1点）`;$("res").className="ng";$("st").textContent="再開";lockedMe=m.locked.includes(myId);$("pass").hidden=lockedMe;if(!lockedMe){$("buzz").hidden=false;$("buzz").disabled=false}if(shown<full.length)reveal()}
+  if(m.t==="result"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`⭕ ${m.name} が正解！ 答え: ${m.a}`;$("res").className="ok";if(isHost)$("nx").hidden=false}
+  if(m.t==="timeup"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`時間切れ。答え: ${m.a}`;$("res").className="mut";if(isHost)$("nx").hidden=false}
+  if(m.t==="end"){stop();$("live").hidden=true;$("pass").hidden=true;showRank(m.list);$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="結果発表！";$("st").textContent="";$("res").textContent="";$("home").hidden=false;if(isHost){$("go").hidden=false;$("tt").hidden=false;$("lv").hidden=false;$("gp").hidden=false;$("nx").hidden=true}}
 }
 
 // ===== 入室 =====
@@ -192,6 +212,24 @@ $("jn").onclick=()=>{
 $("go").onclick=()=>{total=+$("tt").value;lvl=+$("lv").value;grp=$("gp").value;deck=[];qn=0;for(const p of Object.values(players))p.score=0;bcast(boardMsg());$("go").hidden=true;$("tt").hidden=true;$("lv").hidden=true;$("gp").hidden=true;$("home").hidden=true;nextQ()};
 $("nx").onclick=nextQ;
 $("home").onclick=()=>location.reload();
+function showRank(list){
+  const l=(list||[]).slice().sort((a,b)=>b.score-a.score);let r=0,prev=null;
+  $("rank").hidden=false;
+  $("rank").replaceChildren(...l.map((p,i)=>{if(p.score!==prev){r=i+1;prev=p.score}
+    const li=document.createElement("li");if(r===1)li.className="top";
+    const a=document.createElement("span"),n=document.createElement("span"),b=document.createElement("b");
+    a.className="n";a.textContent=r+"位";n.textContent=p.name+(p.id===myId?"（あなた）":"");b.textContent=p.score+"点";
+    li.append(a,n,b);return li}));
+}
+$("pass").onclick=()=>{$("pass").hidden=true;$("buzz").hidden=true;lockedMe=true;toHost({t:"pass",id:qid})};
+let tyT=0;
+$("in").addEventListener("input",()=>{const n=Date.now();if(n-tyT<120)return;tyT=n;toHost({t:"typing",id:qid,text:$("in").value})});
+$("in").addEventListener("change",()=>toHost({t:"typing",id:qid,text:$("in").value}));
+$("share").onclick=async()=>{
+  const c=$("code").textContent,t=`早押しクイズ 部屋コード ${c}\n${location.origin+location.pathname}?room=${c}`;
+  try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);$("share").textContent="コピー済み"}}catch(e){}
+};
+const rp=new URLSearchParams(location.search).get("room");if(rp)$("cd").value=rp.slice(0,4);
 $("buzz").onclick=()=>{if(lockedMe)return;$("buzz").disabled=true;toHost({t:"buzz",id:qid})};
 $("sub").onclick=()=>{const t=$("in").value.trim();if(!t)return;$("ans").hidden=true;toHost({t:"ans",id:qid,text:t})};
 $("in").addEventListener("keydown",e=>{if(e.key==="Enter")$("sub").click()});
