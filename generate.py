@@ -1,39 +1,20 @@
-import json, os, re, sys, urllib.error, urllib.request
+import json, random
+from collections import Counter
 
-KEY = os.environ["GEMINI_API_KEY"]
-BASE = "https://generativelanguage.googleapis.com/v1beta"
+from gemini import ask_json
 
-
-def pick_model():
-    """使えるモデルの一覧から、最新の flash を自動で選ぶ"""
-    env = os.environ.get("GEMINI_MODEL")
-    if env:
-        return env
-    req = urllib.request.Request(f"{BASE}/models?pageSize=200", headers={"x-goog-api-key": KEY})
-    items = json.load(urllib.request.urlopen(req, timeout=60)).get("models", [])
-    names = [m["name"].split("/")[-1] for m in items if "generateContent" in m.get("supportedGenerationMethods", [])]
-    plain = [n for n in names if re.fullmatch(r"gemini-[\d.]+-flash", n)]
-    plain.sort(key=lambda n: [int(x) for x in re.findall(r"\d+", n)], reverse=True)
-    if plain:
-        return plain[0]
-    other = [n for n in names if "flash" in n and not re.search(r"image|tts|live|audio|thinking", n)]
-    if other:
-        return sorted(other)[-1]
-    sys.exit("使えるモデルが見つかりません: " + ", ".join(names[:20]))
-
-
-try:
-    MODEL = pick_model()
-except urllib.error.HTTPError as e:
-    sys.exit(f"モデル一覧を取れませんでした HTTP {e.code}: {e.read().decode()[:300]}")
-print("model:", MODEL)
 COUNT = 15
 
 kb = open("knowledge.txt", encoding="utf-8").read()
+try:
+    auto = [l.strip() for l in open("knowledge_auto.txt", encoding="utf-8") if l.strip() and not l.startswith("#")]
+except FileNotFoundError:
+    auto = []
+if auto:
+    kb += "\n【自動で集めた情報（出典つき・新しい順に偏らず抜粋）】\n" + "\n".join(random.sample(auto, min(len(auto), 150)))
 bank = json.load(open("questions.json", encoding="utf-8"))
 old = [b["q"] for b in bank][-40:]
 
-from collections import Counter
 GN = {"L": "=LOVE", "N": "≠ME", "J": "≒JOY"}
 cnt = Counter()
 for b in bank:
@@ -56,23 +37,11 @@ prompt = f"""あなたは早押しクイズの作問者です。次の【知識�
 【知識ベース】
 {kb}"""
 
-req = urllib.request.Request(
-    f"{BASE}/models/{MODEL}:generateContent",
-    data=json.dumps({
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"responseMimeType": "application/json"},
-    }).encode(),
-    headers={"Content-Type": "application/json", "x-goog-api-key": KEY},
-)
-try:
-    res = json.load(urllib.request.urlopen(req, timeout=120))
-except urllib.error.HTTPError as e:
-    sys.exit(f"生成に失敗 HTTP {e.code}: {e.read().decode()[:500]}")
-items = json.loads(res["candidates"][0]["content"]["parts"][0]["text"])
+items = ask_json(prompt)
 
 seen = {b["q"] for b in bank}
 added = 0
-for it in items:
+for it in (items if isinstance(items, list) else []):
     try:
         q, a, alt = it["q"].strip(), it["a"].strip(), [str(x) for x in it.get("alt", [])]
     except Exception:
