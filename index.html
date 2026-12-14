@@ -58,6 +58,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 #host select{width:auto;flex:1 1 40%;padding:12px}
 #host #gp{flex:1 1 100%}
 #host button{flex:1 1 100%;width:auto}
+.rep{align-self:center;font-size:13px;color:var(--mut);text-decoration:underline;padding:6px}
 .mini{width:auto;padding:3px 10px;font-size:12px;box-shadow:none;border-radius:99px;background:rgba(255,255,255,.16);color:var(--fg)}
 .mini:active{transform:none}
 #live{margin:12px 0 0;padding:10px 12px;border-radius:12px;background:rgba(255,210,63,.14);color:var(--y);font-weight:700;min-height:1.6em}
@@ -90,6 +91,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 <button id="pass" class="sub" hidden>わからない</button>
 <div id="ans" hidden><input id="in" placeholder="答えを入力" autocomplete="off"><button id="sub">回答する</button></div>
 <button id="home" class="sub" hidden>ホームに戻る</button>
+<a id="rep" class="rep" target="_blank" rel="noopener" hidden>この問題が変</a>
 <div id="host" hidden>
 <select id="gp" aria-label="グループ"><option value="LNJ">全グループ</option><option value="L">イコラブのみ</option><option value="N">ノイミーのみ</option><option value="J">ニアジョイのみ</option><option value="LN">イコラブ+ノイミー</option><option value="LJ">イコラブ+ニアジョイ</option><option value="NJ">ノイミー+ニアジョイ</option></select>
 <select id="lv" aria-label="難易度"><option value="1">初級</option><option value="2">中級</option><option value="3">上級</option><option value="0">ミックス</option></select>
@@ -172,11 +174,11 @@ function onMsg(m){
     $("board").replaceChildren(...l.map(p=>{const d=document.createElement("div");d.className="bd";const a=document.createElement("span"),b=document.createElement("b");a.textContent=p.name+(p.id===myId?"（あなた）":"")+(p.id==="host"&&!solo?" 👑":"");b.textContent=p.score+"点";d.append(a,b);return d}))}
   if(m.t==="pass"&&m.id===qid){lockedMe=m.locked.includes(myId);if(lockedMe){$("buzz").hidden=true;$("pass").hidden=true}$("res").textContent=`${m.name} は「わからない」`;$("res").className="mut"}
   if(m.t==="typing"&&m.id===qid){$("live").hidden=false;$("live").textContent=`${m.name}：${m.text||"…"}`}
-  if(m.t==="q"){qid=m.id;$("live").hidden=true;$("rank").hidden=true;$("pass").hidden=false;$("pass").disabled=false;full=m.q;shown=0;lockedMe=false;$("home").hidden=true;$("q").textContent="";$("res").textContent="";$("res").className="";$("ans").hidden=true;$("buzz").hidden=false;$("buzz").disabled=false;$("st").textContent=`第${m.n}問 / ${m.total}問　${["","初級","中級","上級"][m.d]||""}`;reveal()}
+  if(m.t==="q"){qid=m.id;$("rep").hidden=true;$("live").hidden=true;$("rank").hidden=true;$("pass").hidden=false;$("pass").disabled=false;full=m.q;shown=0;lockedMe=false;$("home").hidden=true;$("q").textContent="";$("res").textContent="";$("res").className="";$("ans").hidden=true;$("buzz").hidden=false;$("buzz").disabled=false;$("st").textContent=`第${m.n}問 / ${m.total}問　${["","初級","中級","上級"][m.d]||""}`;reveal()}
   if(m.t==="lock"&&m.id===qid){stop();$("buzz").hidden=true;$("pass").hidden=m.pid===myId||lockedMe;$("live").hidden=false;$("live").textContent=`${m.name}：`;$("st").textContent=`${m.name} が押した！`;if(m.pid===myId){$("ans").hidden=false;$("in").value="";$("in").focus()}}
   if(m.t==="resume"&&m.id===qid){$("live").hidden=true;$("ans").hidden=true;$("res").textContent=`${m.name}「${m.text}」は不正解…（-1点）`;$("res").className="ng";$("st").textContent="再開";lockedMe=m.locked.includes(myId);$("pass").hidden=lockedMe;if(!lockedMe){$("buzz").hidden=false;$("buzz").disabled=false}if(shown<full.length)reveal()}
-  if(m.t==="result"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`⭕ ${m.name} が正解！ 答え: ${m.a}`;$("res").className="ok";if(isHost)$("nx").hidden=false}
-  if(m.t==="timeup"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`時間切れ。答え: ${m.a}`;$("res").className="mut";if(isHost)$("nx").hidden=false}
+  if(m.t==="result"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;showRep(m.a);$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`⭕ ${m.name} が正解！ 答え: ${m.a}`;$("res").className="ok";if(isHost)$("nx").hidden=false}
+  if(m.t==="timeup"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;showRep(m.a);$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`時間切れ。答え: ${m.a}`;$("res").className="mut";if(isHost)$("nx").hidden=false}
   if(m.t==="end"){stop();$("live").hidden=true;$("pass").hidden=true;showRank(m.list);$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="結果発表！";$("st").textContent="";$("res").textContent="";$("home").hidden=false;if(isHost){$("go").hidden=false;$("tt").hidden=false;$("lv").hidden=false;$("gp").hidden=false;$("nx").hidden=true}}
 }
 
@@ -212,6 +214,13 @@ $("jn").onclick=()=>{
 $("go").onclick=()=>{total=+$("tt").value;lvl=+$("lv").value;grp=$("gp").value;deck=[];qn=0;for(const p of Object.values(players))p.score=0;bcast(boardMsg());$("go").hidden=true;$("tt").hidden=true;$("lv").hidden=true;$("gp").hidden=true;$("home").hidden=true;nextQ()};
 $("nx").onclick=nextQ;
 $("home").onclick=()=>location.reload();
+function showRep(ans){
+  const h=location.hostname,repo=location.pathname.split("/")[1];
+  if(!h.endsWith(".github.io")||!repo)return;
+  const body=`問題: ${full}\n答え: ${ans}\n\n何が変か（例: 答えが違う／日本語が不自然／事実が違う）:\n`;
+  $("rep").href=`https://github.com/${h.split(".")[0]}/${repo}/issues/new?title=${encodeURIComponent("問題の報告")}&body=${encodeURIComponent(body)}`;
+  $("rep").hidden=false;
+}
 function showRank(list){
   const l=(list||[]).slice().sort((a,b)=>b.score-a.score);let r=0,prev=null;
   $("rank").hidden=false;
