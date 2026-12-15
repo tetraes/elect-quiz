@@ -8,6 +8,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Zen+Maru+Gothic:wght@500;700&display=swap" rel="stylesheet">
 <meta name="theme-color" content="#14123a">
+<meta name="description" content="=LOVE・≠ME・≒JOYの早押しクイズ。ひとりでも、友達やランダムマッチでも遊べる非公式ファンサイト。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="早押し イコノイジョイ クイズ">
+<meta property="og:description" content="=LOVE・≠ME・≒JOYの早押しクイズ。ひとりでも、友達やランダムマッチでも遊べる非公式ファンサイト。">
+<meta property="og:image" content="https://YOUR-SITE/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://YOUR-SITE/og.png">
 <style>
 :root{--bg:#14123a;--bg2:#241f5e;--m:#ff3d8b;--y:#ffd23f;--c:#2ee6d6;--fg:#f6f3ff;--mut:#a9a4d6;--disp:"Dela Gothic One","Hiragino Sans",sans-serif;--body:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif}
 *{box-sizing:border-box}
@@ -61,6 +68,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 .rep{align-self:center;font-size:13px;color:var(--mut);text-decoration:underline;padding:6px}
 #tm{margin:10px 0 0;color:var(--mut);font-size:14px;font-weight:700}
 #rank small{display:block;color:var(--mut);font-weight:500;font-size:12px}
+.foot{margin:18px 0 0;font-size:11px;line-height:1.6;color:var(--mut);text-align:center}
 .mini{width:auto;padding:3px 10px;font-size:12px;box-shadow:none;border-radius:99px;background:rgba(255,255,255,.16);color:var(--fg)}
 .mini:active{transform:none}
 #live{margin:12px 0 0;padding:10px 12px;border-radius:12px;background:rgba(255,210,63,.14);color:var(--y);font-weight:700;min-height:1.6em}
@@ -104,6 +112,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 </div>
 </div>
 </div>
+<p class="foot">非公式のファンサイトです。=LOVE・≠ME・≒JOYおよび関係者とは関係ありません。</p>
 </main>
 <script>
 const $=id=>document.getElementById(id),MS=110;
@@ -269,10 +278,11 @@ $("go").onclick=()=>{total=+$("tt").value;lvl=+$("lv").value;grp=$("gp").value;d
 $("nx").onclick=nextQ;
 $("home").onclick=()=>location.reload();
 function showRep(ans){
-  const h=location.hostname,repo=location.pathname.split("/")[1];
-  if(!h.endsWith(".github.io")||!repo)return;
+  const GH_REPO="tetraes/elect-quiz"; // 報告の送り先（GitHubのリポジトリ）
+  const h=location.hostname,seg=location.pathname.split("/")[1];
+  const path=h.endsWith(".github.io")&&seg?`${h.split(".")[0]}/${seg}`:GH_REPO;
   const body=`問題: ${full}\n答え: ${ans}\n\n何が変か（例: 答えが違う／日本語が不自然／事実が違う）:\n`;
-  $("rep").href=`https://github.com/${h.split(".")[0]}/${repo}/issues/new?title=${encodeURIComponent("問題の報告")}&body=${encodeURIComponent(body)}`;
+  $("rep").href=`https://github.com/${path}/issues/new?title=${encodeURIComponent("問題の報告")}&body=${encodeURIComponent(body)}`;
   $("rep").hidden=false;
 }
 function showRank(list){
