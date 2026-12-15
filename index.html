@@ -59,6 +59,8 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 #host #gp{flex:1 1 100%}
 #host button{flex:1 1 100%;width:auto}
 .rep{align-self:center;font-size:13px;color:var(--mut);text-decoration:underline;padding:6px}
+#tm{margin:10px 0 0;color:var(--mut);font-size:14px;font-weight:700}
+#rank small{display:block;color:var(--mut);font-weight:500;font-size:12px}
 .mini{width:auto;padding:3px 10px;font-size:12px;box-shadow:none;border-radius:99px;background:rgba(255,255,255,.16);color:var(--fg)}
 .mini:active{transform:none}
 #live{margin:12px 0 0;padding:10px 12px;border-radius:12px;background:rgba(255,210,63,.14);color:var(--y);font-weight:700;min-height:1.6em}
@@ -78,6 +80,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 <h1 class="logo"><span>早押し</span><small>イコノイジョイ クイズ</small></h1>
 <input id="nm" maxlength="12" placeholder="ニックネーム" aria-label="ニックネーム">
 <button id="solo">ひとりで遊ぶ</button>
+<button id="mm">ランダムマッチ（知らない人と対戦）</button>
 <button id="mk" class="sub">部屋を作って対戦</button>
 <div class="join"><input id="cd" placeholder="部屋コード" maxlength="4" aria-label="部屋コード"><button id="jn" class="sub">参加</button></div>
 <p id="msg"></p>
@@ -85,7 +88,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 <div id="game" hidden>
 <div class="top"><span id="st"></span><span id="codeCard"><span>部屋</span><b id="code"></b><button id="share" class="mini">共有</button></span></div>
 <div id="board"></div>
-<section class="stage"><p id="q">ホストが始めるのを待っています…</p><p id="live" hidden></p><p id="res"></p><ol id="rank" hidden></ol></section>
+<section class="stage"><p id="q">ホストが始めるのを待っています…</p><p id="live" hidden></p><p id="tm" hidden></p><p id="res"></p><ol id="rank" hidden></ol></section>
 <div class="deck">
 <button id="buzz" hidden>押す！</button>
 <button id="pass" class="sub" hidden>わからない</button>
@@ -106,8 +109,9 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 const $=id=>document.getElementById(id),MS=110;
 let bank=[],peer,conns={},hconn,myId="host",isHost=false,myName="",solo=false;
 // ホスト側の状態
-let players={},cur=null,qid=0,qn=0,total=5,done=true,locked=[],buzzer=null,deck=[],t0=0,shownAt=0,idle=null;
+let bz={},players={},cur=null,qid=0,qn=0,total=5,done=true,locked=[],buzzer=null,deck=[],t0=0,shownAt=0,idle=null;
 // 全員共通の表示状態
+let qStart=0,matchMode=false,mmStarted=false,mmTimer=null,mmLeft=0,mmSlot=0,mmShow=false;
 let full="",shown=0,timer=null,lockedMe=false;
 const norm=s=>String(s).normalize("NFKC").toLowerCase().replace(/[ァ-ヶ]/g,c=>String.fromCharCode(c.charCodeAt(0)-96)).replace(/[\s　、。,.!！?？・「」『』()（）\-]/g,"");
 const stop=()=>{clearInterval(timer);timer=null};
@@ -118,36 +122,45 @@ function bcast(m){Object.values(conns).forEach(c=>{try{c.send(m)}catch(e){}});on
 function toHost(m){isHost?hostRecv(myId,m):hconn.send(m)}
 
 // ===== ホストのゲーム進行 =====
-function boardMsg(){return{t:"board",list:Object.entries(players).map(([id,p])=>({id,name:p.name,score:p.score}))}}
+function boardMsg(){return{t:"board",list:Object.entries(players).map(([id,p])=>({id,name:p.name,score:p.score,best:p.best}))}}
+function sendBz(){const l=Object.values(bz).sort((a,b)=>a.rt-b.rt);if(l.length)bcast({t:"bz",id:qid,list:l})}
+function afterQ(){if(matchMode)setTimeout(nextQ,4500)}
 function armIdle(){clearTimeout(idle);const rest=Math.max(0,full.length-shownAt)*MS;idle=setTimeout(()=>{if(!done&&!buzzer)timeup()},rest+7000)}
 function checkAllOut(){if(!done&&locked.length>=Object.keys(players).length)timeup()}
-function timeup(){done=true;clearTimeout(idle);bcast({t:"timeup",id:qid,a:cur.a})}
+function timeup(){done=true;clearTimeout(idle);sendBz();bcast({t:"timeup",id:qid,a:cur.a});afterQ()}
 let lvl=0,grp="LNJ";
+const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
 function buildDeck(){
-  const pool=bank.map((_,i)=>i).filter(i=>(bank[i].g||["L","N","J"]).some(x=>grp.includes(x))).sort(()=>Math.random()-.5);
-  const dist=i=>lvl?Math.abs((bank[i].d||2)-lvl):0;
-  const key=i=>{const g=(bank[i].g||[]).filter(x=>grp.includes(x));return g.length===1?g[0]:"A"};
+  const pool=bank.map((_,i)=>i).filter(i=>(bank[i].g||["L","N","J"]).some(x=>grp.includes(x)));
+  let recent=[];try{recent=JSON.parse(localStorage.getItem("hy_recent")||"[]")}catch(e){}
+  // 重み付きランダム: 選んだ難易度は出やすく、隣の難易度も少し混ざる。最近出た問題は出にくくする
+  const W=i=>{const d=lvl?Math.abs((bank[i].d||2)-lvl):0;let w=[1,.15,.04][d]??.04;if(recent.includes(bank[i].q))w*=.25;return w};
+  const sc=new Map(pool.map(i=>[i,Math.pow(Math.random(),1/W(i))]));
+  const key=i=>{const g=(bank[i].g||["L","N","J"]).filter(x=>grp.includes(x));return g[Math.random()*g.length|0]}; // 複数グループの問題は、選んだグループのどれかに振り分ける
   const bk={};
-  pool.sort((a,b)=>dist(a)-dist(b)).forEach(i=>(bk[key(i)]=bk[key(i)]||[]).push(i));
+  pool.sort((a,b)=>sc.get(b)-sc.get(a)).forEach(i=>(bk[key(i)]=bk[key(i)]||[]).push(i));
   const lists=Object.values(bk),out=[],used=new Set(),rest=[];
   let more=true;
   while(more){more=false;
-    for(const l of lists){
+    for(const l of shuf(lists.slice())){ // 毎回グループの順番も入れ替える
       while(l.length){const i=l.shift();
         if(used.has(bank[i].a)){rest.push(i);continue}
         used.add(bank[i].a);out.push(i);more=true;break}}}
-  return out.concat(rest).reverse(); // 末尾から出す。グループと答えが偏らないよう交互に並べている
+  return out.concat(rest).reverse(); // 末尾から出す
 }
 function nextQ(){
   $("nx").hidden=true;
   if(qn>=total){bcast({t:"end",list:boardMsg().list});return}
   if(!deck.length)deck=buildDeck();
-  cur=bank[deck.pop()];qid++;qn++;done=false;locked=[];buzzer=null;full=cur.q;shownAt=0;t0=Date.now();
-  bcast({t:"q",id:qid,q:cur.q,n:qn,total,d:cur.d||2});armIdle();
+  cur=bank[deck.pop()];try{const r=JSON.parse(localStorage.getItem("hy_recent")||"[]");r.push(cur.q);localStorage.setItem("hy_recent",JSON.stringify(r.slice(-120)))}catch(e){}qid++;qn++;done=false;locked=[];buzzer=null;full=cur.q;shownAt=0;t0=Date.now();
+  bz={};bcast({t:"q",id:qid,q:cur.q,n:qn,total,d:cur.d||2});armIdle();
 }
 function hostRecv(from,m){
   if(m.t==="join"){players[from]={name:String(m.name).slice(0,12),score:0};bcast(boardMsg());return}
   if(m.id!==qid||done||!players[from])return;
+  if(m.t==="buzz"&&typeof m.rt==="number"&&!locked.includes(from)&&!bz[from]){
+    const rt=Math.round(Math.max(0,m.rt));bz[from]={name:players[from].name,rt};players[from].best=Math.min(players[from].best??1e9,rt);
+  }
   if(m.t==="buzz"&&!buzzer&&!locked.includes(from)){
     buzzer=from;clearTimeout(idle);shownAt=Math.min(full.length,Math.floor((Date.now()-t0)/MS));
     bcast({t:"lock",id:qid,pid:from,name:players[from].name});
@@ -160,9 +173,9 @@ function hostRecv(from,m){
   if(m.t==="ans"&&from===buzzer){
     const u=norm(m.text),ok=[cur.a,...(cur.alt||[])].some(x=>norm(x)===u);
     players[from].score+=ok?1:-1;
-    if(ok){done=true;bcast({t:"result",id:qid,name:players[from].name,a:cur.a});bcast(boardMsg())}
+    if(ok){done=true;sendBz();bcast({t:"result",id:qid,name:players[from].name,a:cur.a});bcast(boardMsg());afterQ()}
     else{locked.push(from);buzzer=null;t0=Date.now()-shownAt*MS;
-      bcast({t:"resume",id:qid,locked,name:players[from].name,text:String(m.text).slice(0,60)});bcast(boardMsg());
+      sendBz();bz={};bcast({t:"resume",id:qid,locked,name:players[from].name,text:String(m.text).slice(0,60)});bcast(boardMsg());
       if(locked.length>=Object.keys(players).length)timeup();else armIdle()}
   }
 }
@@ -170,20 +183,25 @@ function hostRecv(from,m){
 // ===== 全員の画面 =====
 function onMsg(m){
   if(m.t==="board"){const l=m.list.sort((a,b)=>b.score-a.score);
-    if(qid===0&&!solo)$("st").textContent=`参加者 ${l.length}人　${isHost?"コードを友達に伝えてね":"ホストの開始待ち"}`;
+    if(qid===0&&!solo&&!mmShow)$("st").textContent=matchMode?`マッチング中… ${l.length}人（2人そろうと自動で始まります）`:`参加者 ${l.length}人　${isHost?"コードを友達に伝えてね":"ホストの開始待ち"}`;
     $("board").replaceChildren(...l.map(p=>{const d=document.createElement("div");d.className="bd";const a=document.createElement("span"),b=document.createElement("b");a.textContent=p.name+(p.id===myId?"（あなた）":"")+(p.id==="host"&&!solo?" 👑":"");b.textContent=p.score+"点";d.append(a,b);return d}))}
+  if(m.t==="bz"&&m.id===qid){const l=m.list,f=x=>(x.rt/1000).toFixed(2)+"秒";
+    let t="⏱ "+l.map(x=>`${x.name} ${f(x)}`).join(" / ");
+    if(l.length>1)t+=`（${l[0].name}と${l[1].name}は${(Math.abs(l[1].rt-l[0].rt)/1000).toFixed(2)}秒差）`;
+    $("tm").hidden=false;$("tm").textContent=t}
+  if(m.t==="mm"){mmShow=m.left>0;if(mmShow)$("st").textContent=`まもなく開始… ${m.left}秒`}
   if(m.t==="pass"&&m.id===qid){lockedMe=m.locked.includes(myId);if(lockedMe){$("buzz").hidden=true;$("pass").hidden=true}$("res").textContent=`${m.name} は「わからない」`;$("res").className="mut"}
   if(m.t==="typing"&&m.id===qid){$("live").hidden=false;$("live").textContent=`${m.name}：${m.text||"…"}`}
-  if(m.t==="q"){qid=m.id;$("rep").hidden=true;$("live").hidden=true;$("rank").hidden=true;$("pass").hidden=false;$("pass").disabled=false;full=m.q;shown=0;lockedMe=false;$("home").hidden=true;$("q").textContent="";$("res").textContent="";$("res").className="";$("ans").hidden=true;$("buzz").hidden=false;$("buzz").disabled=false;$("st").textContent=`第${m.n}問 / ${m.total}問　${["","初級","中級","上級"][m.d]||""}`;reveal()}
+  if(m.t==="q"){qid=m.id;qStart=performance.now();$("tm").hidden=true;$("rep").hidden=true;$("live").hidden=true;$("rank").hidden=true;$("pass").hidden=false;$("pass").disabled=false;full=m.q;shown=0;lockedMe=false;$("home").hidden=true;$("q").textContent="";$("res").textContent="";$("res").className="";$("ans").hidden=true;$("buzz").hidden=false;$("buzz").disabled=false;$("st").textContent=`第${m.n}問 / ${m.total}問　${["","初級","中級","上級"][m.d]||""}`;reveal()}
   if(m.t==="lock"&&m.id===qid){stop();$("buzz").hidden=true;$("pass").hidden=m.pid===myId||lockedMe;$("live").hidden=false;$("live").textContent=`${m.name}：`;$("st").textContent=`${m.name} が押した！`;if(m.pid===myId){$("ans").hidden=false;$("in").value="";$("in").focus()}}
   if(m.t==="resume"&&m.id===qid){$("live").hidden=true;$("ans").hidden=true;$("res").textContent=`${m.name}「${m.text}」は不正解…（-1点）`;$("res").className="ng";$("st").textContent="再開";lockedMe=m.locked.includes(myId);$("pass").hidden=lockedMe;if(!lockedMe){$("buzz").hidden=false;$("buzz").disabled=false}if(shown<full.length)reveal()}
   if(m.t==="result"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;showRep(m.a);$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`⭕ ${m.name} が正解！ 答え: ${m.a}`;$("res").className="ok";if(isHost)$("nx").hidden=false}
   if(m.t==="timeup"&&m.id===qid){stop();$("live").hidden=true;$("pass").hidden=true;showRep(m.a);$("q").textContent=full;$("buzz").hidden=true;$("ans").hidden=true;$("st").textContent="";$("res").textContent=`時間切れ。答え: ${m.a}`;$("res").className="mut";if(isHost)$("nx").hidden=false}
-  if(m.t==="end"){stop();$("live").hidden=true;$("pass").hidden=true;showRank(m.list);$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="結果発表！";$("st").textContent="";$("res").textContent="";$("home").hidden=false;if(isHost){$("go").hidden=false;$("tt").hidden=false;$("lv").hidden=false;$("gp").hidden=false;$("nx").hidden=true}}
+  if(m.t==="end"){stop();$("live").hidden=true;$("pass").hidden=true;showRank(m.list);$("home").textContent="ホームに戻る";$("buzz").hidden=true;$("ans").hidden=true;$("q").textContent="結果発表！";$("st").textContent="";$("res").textContent="";$("home").hidden=false;if(isHost){$("go").hidden=false;$("tt").hidden=false;$("lv").hidden=false;$("gp").hidden=false;$("nx").hidden=true}}
 }
 
 // ===== 入室 =====
-function showGame(){$("menu").hidden=true;$("game").hidden=false;$("host").hidden=!isHost;$("codeCard").hidden=solo}
+function showGame(){$("menu").hidden=true;$("game").hidden=false;$("host").hidden=!isHost||matchMode;$("codeCard").hidden=solo||matchMode;if(matchMode){$("q").textContent="対戦相手を待っています…（2人そろうと自動スタート）";$("home").textContent="マッチングをやめる";$("home").hidden=false}}
 const rcode=()=>Array.from({length:4},()=>"abcdefghjkmnpqrstuvwxyz23456789"[Math.random()*31|0]).join("");
 const name=()=>($("nm").value.trim()||"名無し").slice(0,12);
 function startHost(code){
@@ -196,10 +214,46 @@ $("mk").onclick=()=>{
   const code=rcode();peer=new Peer("hyq-"+code);
   peer.on("open",()=>startHost(code));
   peer.on("error",e=>{$("msg").textContent=e.type==="unavailable-id"?"もう一度押してください":"接続エラー: "+e.type});
-  peer.on("connection",c=>{conns[c.peer]=c;
-    c.on("data",m=>hostRecv(c.peer,m));
-    c.on("close",()=>{delete conns[c.peer];delete players[c.peer];bcast(boardMsg())})});
+  peer.on("connection",onConn);
 };
+function onConn(c){
+  if(matchMode&&(mmStarted||Object.keys(players).length>=8)){c.on("open",()=>{c.send({t:"busy"});setTimeout(()=>c.close(),400)});return}
+  conns[c.peer]=c;
+  c.on("data",m=>{hostRecv(c.peer,m);if(m.t==="join")mmCheck()});
+  c.on("close",()=>{delete conns[c.peer];delete players[c.peer];bcast(boardMsg());mmCheck()});
+}
+function mmCheck(){
+  if(!matchMode||mmStarted)return;
+  const n=Object.keys(players).length;
+  if(n>=2&&!mmTimer){
+    mmLeft=12;bcast({t:"mm",left:mmLeft});
+    mmTimer=setInterval(()=>{mmLeft--;bcast({t:"mm",left:mmLeft});
+      if(mmLeft<=0){clearInterval(mmTimer);mmTimer=null;mmStarted=true;total=10;lvl=0;grp="LNJ";deck=[];qn=0;nextQ()}},1000);
+  }
+  if(n<2&&mmTimer){clearInterval(mmTimer);mmTimer=null;bcast({t:"mm",left:-1});bcast(boardMsg())}
+}
+function mmTry(){
+  if(!window.Peer){$("msg").textContent="通信ライブラリを読み込めませんでした";return}
+  if(++mmSlot>5){$("msg").textContent="今は混み合っています。少し待ってからもう一度";mmSlot=0;return}
+  $("msg").textContent="マッチング中…";
+  const p=new Peer("hyq-mm-"+mmSlot);peer=p;
+  p.on("open",()=>{matchMode=true;startHost(null);$("msg").textContent="";p.on("connection",onConn)});
+  p.on("error",e=>{if(e.type==="unavailable-id"){p.destroy();mmJoin(mmSlot)}else $("msg").textContent="接続エラー: "+e.type});
+}
+function mmJoin(slot){
+  const p=new Peer();peer=p;let shown=false,fin=false;
+  const next=()=>{if(fin||shown)return;fin=true;p.destroy();mmTry()};
+  p.on("error",next);
+  p.on("open",id=>{myId=id;hconn=p.connect("hyq-mm-"+slot);
+    hconn.on("open",()=>hconn.send({t:"join",name:name()}));
+    hconn.on("data",m=>{
+      if(m.t==="busy"){fin=true;p.destroy();mmTry();return}
+      if(!shown){shown=true;matchMode=true;showGame();$("msg").textContent=""}
+      onMsg(m)});
+    hconn.on("close",()=>{if(shown)$("st").textContent="ホストとの接続が切れました"});
+    setTimeout(()=>{if(!shown)next()},7000)});
+}
+$("mm").onclick=()=>{mmSlot=0;mmTry()};
 $("jn").onclick=()=>{
   const code=$("cd").value.trim().toLowerCase();
   if(code.length!==4){$("msg").textContent="コードは4文字です";return}
@@ -228,6 +282,7 @@ function showRank(list){
     const li=document.createElement("li");if(r===1)li.className="top";
     const a=document.createElement("span"),n=document.createElement("span"),b=document.createElement("b");
     a.className="n";a.textContent=r+"位";n.textContent=p.name+(p.id===myId?"（あなた）":"");b.textContent=p.score+"点";
+    if(p.best!=null){const t=document.createElement("small");t.textContent=`最速 ${(p.best/1000).toFixed(2)}秒`;n.append(t)}
     li.append(a,n,b);return li}));
 }
 $("pass").onclick=()=>{$("pass").hidden=true;$("buzz").hidden=true;lockedMe=true;toHost({t:"pass",id:qid})};
@@ -239,7 +294,7 @@ $("share").onclick=async()=>{
   try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);$("share").textContent="コピー済み"}}catch(e){}
 };
 const rp=new URLSearchParams(location.search).get("room");if(rp)$("cd").value=rp.slice(0,4);
-$("buzz").onclick=()=>{if(lockedMe)return;$("buzz").disabled=true;toHost({t:"buzz",id:qid})};
+$("buzz").onclick=()=>{if(lockedMe)return;$("buzz").disabled=true;toHost({t:"buzz",id:qid,rt:performance.now()-qStart})};
 $("sub").onclick=()=>{const t=$("in").value.trim();if(!t)return;$("ans").hidden=true;toHost({t:"ans",id:qid,text:t})};
 $("in").addEventListener("keydown",e=>{if(e.key==="Enter")$("sub").click()});
 fetch("questions.json").then(r=>r.json()).then(j=>{bank=j}).catch(()=>{$("msg").textContent="問題を読み込めませんでした"});
