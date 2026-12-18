@@ -20,6 +20,7 @@ except FileNotFoundError:
 bank = json.load(open("questions.json", encoding="utf-8"))
 seen = {b["q"] for b in bank}
 total_added = 0
+errors = []
 
 
 def make(level):
@@ -74,8 +75,11 @@ for level in LEVELS:
         json.dump(bank, open("questions.json", "w", encoding="utf-8"), ensure_ascii=False, indent=0)  # 1つ成功するごとに保存
     except SystemExit as e:
         print("skip level", level, e)
+        errors.append(f"level {level}: {e}")
     time.sleep(15)  # 無料枠の回数制限に引っかからないように間をあける
 
 print(f"added {total_added}, total {len(bank)}")
 if total_added == 0:
-    raise SystemExit("1問も追加できませんでした")
+    msg = "1問も追加できませんでした: " + " / ".join(errors)
+    print("::error::" + msg[:400])
+    raise SystemExit(msg)
