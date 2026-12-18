@@ -12,9 +12,9 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="早押し イコノイジョイ クイズ">
 <meta property="og:description" content="=LOVE・≠ME・≒JOYの早押しクイズ。ひとりでも、友達やランダムマッチでも遊べる非公式ファンサイト。">
-<meta property="og:image" content="https://YOUR-SITE/og.png">
+<meta property="og:image" content="https://elect-quiz.jr4vwnsb6b.workers.dev/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://YOUR-SITE/og.png">
+<meta name="twitter:image" content="https://elect-quiz.jr4vwnsb6b.workers.dev/og.png">
 <style>
 :root{--bg:#14123a;--bg2:#241f5e;--m:#ff3d8b;--y:#ffd23f;--c:#2ee6d6;--fg:#f6f3ff;--mut:#a9a4d6;--disp:"Dela Gothic One","Hiragino Sans",sans-serif;--body:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif}
 *{box-sizing:border-box}
@@ -102,7 +102,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 <button id="pass" class="sub" hidden>わからない</button>
 <div id="ans" hidden><input id="in" placeholder="答えを入力" autocomplete="off"><button id="sub">回答する</button></div>
 <button id="home" class="sub" hidden>ホームに戻る</button>
-<a id="rep" class="rep" target="_blank" rel="noopener" hidden>この問題が変</a>
+<a id="rep" class="rep" hidden>この問題が変</a>
 <div id="host" hidden>
 <select id="gp" aria-label="グループ"><option value="LNJ">全グループ</option><option value="L">イコラブのみ</option><option value="N">ノイミーのみ</option><option value="J">ニアジョイのみ</option><option value="LN">イコラブ+ノイミー</option><option value="LJ">イコラブ+ニアジョイ</option><option value="NJ">ノイミー+ニアジョイ</option></select>
 <select id="lv" aria-label="難易度"><option value="1">初級</option><option value="2">中級</option><option value="3">上級</option><option value="0">ミックス</option></select>
@@ -112,7 +112,7 @@ input:focus,select:focus,button:focus-visible{outline:3px solid var(--c);outline
 </div>
 </div>
 </div>
-<p class="foot">非公式のファンサイトです。=LOVE・≠ME・≒JOYおよび関係者とは関係ありません。</p>
+<p class="foot">非公式のファンサイトです。=LOVE・≠ME・≒JOYおよび関係者とは関係ありません。<br><a href="contact.html" style="color:inherit">お問い合わせ</a></p>
 </main>
 <script>
 const $=id=>document.getElementById(id),MS=110;
@@ -278,11 +278,7 @@ $("go").onclick=()=>{total=+$("tt").value;lvl=+$("lv").value;grp=$("gp").value;d
 $("nx").onclick=nextQ;
 $("home").onclick=()=>location.reload();
 function showRep(ans){
-  const GH_REPO="tetraes/elect-quiz"; // 報告の送り先（GitHubのリポジトリ）
-  const h=location.hostname,seg=location.pathname.split("/")[1];
-  const path=h.endsWith(".github.io")&&seg?`${h.split(".")[0]}/${seg}`:GH_REPO;
-  const body=`問題: ${full}\n答え: ${ans}\n\n何が変か（例: 答えが違う／日本語が不自然／事実が違う）:\n`;
-  $("rep").href=`https://github.com/${path}/issues/new?title=${encodeURIComponent("問題の報告")}&body=${encodeURIComponent(body)}`;
+  $("rep").href=`contact.html?type=error&q=${encodeURIComponent(full)}&a=${encodeURIComponent(ans||"")}`;
   $("rep").hidden=false;
 }
 function showRank(list){
