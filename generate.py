@@ -71,11 +71,11 @@ def make(level):
 for level in LEVELS:
     try:
         total_added += make(level)
+        json.dump(bank, open("questions.json", "w", encoding="utf-8"), ensure_ascii=False, indent=0)  # 1つ成功するごとに保存
     except SystemExit as e:
         print("skip level", level, e)
-    time.sleep(10)  # 無料枠の回数制限に引っかからないように間をあける
+    time.sleep(15)  # 無料枠の回数制限に引っかからないように間をあける
 
-json.dump(bank, open("questions.json", "w", encoding="utf-8"), ensure_ascii=False, indent=0)
 print(f"added {total_added}, total {len(bank)}")
 if total_added == 0:
     raise SystemExit("1問も追加できませんでした")
