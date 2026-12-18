@@ -90,7 +90,7 @@ def collect():
             raw = get(url)
             text = feed_text(raw) if kind == "feed" else page_text(name, raw)
         except Exception as e:
-            print("skip:", name, type(e).__name__, str(e)[:80])
+            print(f"::warning::取れなかったページ: {name} {type(e).__name__} {str(e)[:80]}")
             continue
         if len(text) > 20:
             chunks.append(f"■{name}\n{text}")
