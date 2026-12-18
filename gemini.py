@@ -4,7 +4,14 @@ import json, os, re, sys, time, urllib.error, urllib.request
 KEY = os.environ["GEMINI_API_KEY"]
 BASE = "https://generativelanguage.googleapis.com/v1beta"
 _models = None
-_bad = set()  # この実行中に何度も失敗したモデル（次からは後回しにする）
+_bad = set()
+
+
+def fail(msg):
+    """失敗の理由を、GitHubの画面（Annotations）にそのまま出して終了する"""
+    print("::error::" + str(msg).replace("\n", " ")[:300])
+    sys.exit(msg)
+  # この実行中に何度も失敗したモデル（次からは後回しにする）
 
 
 def models():
@@ -20,7 +27,7 @@ def models():
     try:
         items = json.load(urllib.request.urlopen(req, timeout=60)).get("models", [])
     except urllib.error.HTTPError as e:
-        sys.exit(f"モデル一覧を取れませんでした HTTP {e.code}: {e.read().decode()[:300]}")
+        fail(f"モデル一覧を取れませんでした HTTP {e.code}: {e.read().decode()[:300]}")
     names = [m["name"].split("/")[-1] for m in items if "generateContent" in m.get("supportedGenerationMethods", [])]
     ver = lambda n: [int(x) for x in re.findall(r"\d+", n)]
     flash = sorted([n for n in names if re.fullmatch(r"gemini-[\d.]+-flash", n)], key=ver, reverse=True)
@@ -30,7 +37,7 @@ def models():
         other = [n for n in names if "flash" in n and not re.search(r"image|tts|live|audio|thinking", n)]
         _models = sorted(other)[-2:]
     if not _models:
-        sys.exit("使えるモデルが見つかりません: " + ", ".join(names[:20]))
+        fail("使えるモデルが見つかりません: " + ", ".join(names[:20]))
     print("models:", _models)
     return _models
 
@@ -53,6 +60,10 @@ def ask_json(prompt, timeout=180):
             except urllib.error.HTTPError as e:
                 last = f"{model} HTTP {e.code}: {e.read().decode()[:300]}"
                 print("retry:", last)
+                quota = e.code == 429 and re.search(r"limit: 0|PerDay|per day|RESOURCE_EXHAUSTED", last, re.I)
+                if quota and re.search(r"limit: 0|PerDay|per day", last, re.I):
+                    _bad.add(model)
+                    break  # 1日の上限や、無料枠が0のモデルは、待っても直らないので次へ
                 if e.code in (429, 500, 503) and attempt < 2:
                     time.sleep(20 * (attempt + 1))  # 20秒、40秒と待ち時間を延ばす
                     continue
@@ -63,4 +74,4 @@ def ask_json(prompt, timeout=180):
                 print("retry:", last)
                 _bad.add(model)
                 break
-    sys.exit("生成に失敗: " + last)
+    fail("生成に失敗: " + last)
