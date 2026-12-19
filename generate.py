@@ -18,6 +18,17 @@ try:
 except FileNotFoundError:
     auto = []
 bank = json.load(open("questions.json", encoding="utf-8"))
+# 古くなった問題の訂正（corrections.json）を、毎回ここで適用する
+try:
+    for c in json.load(open("corrections.json", encoding="utf-8")):
+        for b in list(bank):
+            if c["q_contains"] in b["q"]:
+                if c.get("delete"):
+                    bank.remove(b)
+                else:
+                    b.update(c["update"])
+except FileNotFoundError:
+    pass
 seen = {b["q"] for b in bank}
 total_added = 0
 errors = []
@@ -44,6 +55,8 @@ def make(level):
 - 各問題に、問う内容のグループ g を付ける。["L"]=LOVE、["N"]=≠ME、["J"]=≒JOY、複数グループにまたがる内容はそれらを全て入れる(例 ["L","N","J"])。
 - 答えは短い語句。答えが人名なら、alt にひらがな表記・愛称・名字のみ・名前のみを必ず含める。
 - 問題文に答えそのものを含めない。
+- メンバー人数・メンバー構成・「現在」「最新」など、時間で変わる情報は問わない。ニュースを問うときは、問題文に「2026年12月時点」のように日付を入れる。
+- メンバー構成や人数が変わると正解が変わる問い（最年少・最年長・最長身・最小柄・人数・リーダー・現在の〜）は、知識ベースに「現在」と確かに書いてあるときだけ作る。作るときは問題文の冒頭に「2026年12月時点で、」と付ける。
 - 出題パターンを散らす。毎回「愛称が〜の」のような同じ型にせず、出身地・生年月日・メンバーカラー・楽曲・センター・出演作・日付・数字・エピソードなど、聞き方と話題をばらばらにする。
 - 次の既出問題と重複しない: {json.dumps(old, ensure_ascii=False)}
 出力はJSON配列のみ: [{{"q":"問題文","a":"正解","alt":["許容表記"],"g":["L"]}}]
